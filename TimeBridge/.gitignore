@@ -1,0 +1,16 @@
+# Build
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+
+# xclaude
+.xclaude/
+Bundler.toml.xclaude-backup
+
+# macOS
+.DS_Store
+
+# IDE
+*.idea/
+*.vscode/
