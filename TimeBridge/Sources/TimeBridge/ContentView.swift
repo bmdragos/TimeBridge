@@ -62,7 +62,7 @@ let timezones: [TZEntry] = [
 
 private let timezoneLookup: [String: TZEntry] = Dictionary(uniqueKeysWithValues: timezones.map { ($0.id, $0) })
 
-// (#1) Auto-detect: find best matching entry for the device timezone
+// Auto-detect: find best matching entry for the device timezone
 func detectLocalTzId() -> String {
     let current = TimeZone.current
     // Exact identifier match first
@@ -655,7 +655,7 @@ struct ScheduleMeetSheet: View {
     }
 }
 
-// MARK: - (#4) Searchable Timezone Picker Sheet
+// MARK: - Timezone Picker
 
 struct TimezonePicker: View {
     let title: String
@@ -755,7 +755,7 @@ struct ClockFaceView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.65))
 
-                // (#5) Animate period badge changes
+                // Period badge
                 Text(period.label)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(period.color)
