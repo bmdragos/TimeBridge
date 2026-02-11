@@ -1,4 +1,6 @@
 import SwiftUI
+import AuthenticationServices
+import CryptoKit
 
 // MARK: - Data
 
@@ -109,6 +111,13 @@ func formatTime(_ date: Date, tz: TimeZone) -> String {
     return f.string(from: date)
 }
 
+func formatTimeShort(_ date: Date, tz: TimeZone) -> String {
+    let f = DateFormatter()
+    f.timeZone = tz
+    f.dateFormat = "h:mm a"
+    return f.string(from: date)
+}
+
 func formatDate(_ date: Date, tz: TimeZone) -> String {
     let f = DateFormatter()
     f.timeZone = tz
@@ -150,6 +159,491 @@ let cardBorder = Color.white.opacity(0.12)
 let subtleText = Color.white.opacity(0.55)
 let dimText = Color.white.opacity(0.5)
 let accentBlue = Color(red: 0.33, green: 0.58, blue: 1.0)
+
+// MARK: - Google Calendar Integration
+
+private let googleClientID = "443070189720-f7aula1ap00s2jk9ulu8h5jl2shslpmd.apps.googleusercontent.com"
+private let googleRedirectScheme = "com.googleusercontent.apps.443070189720-f7aula1ap00s2jk9ulu8h5jl2shslpmd"
+private let googleRedirectURI = "com.googleusercontent.apps.443070189720-f7aula1ap00s2jk9ulu8h5jl2shslpmd:/oauthredirect"
+private let oauthScopes = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly"
+
+private enum TokenStore {
+    static func save(_ key: String, _ value: String) {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key, kSecValueData as String: data]
+        SecItemDelete(query as CFDictionary)
+        SecItemAdd(query as CFDictionary, nil)
+    }
+    static func load(_ key: String) -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static func delete(_ key: String) {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+@MainActor
+class GoogleAuthManager: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+    @Published var isSignedIn = false
+    @Published var isLoading = false
+
+    private var accessToken: String?
+    private var refreshToken: String?
+    private var tokenExpiry = Date.distantPast
+    private var session: ASWebAuthenticationSession?
+
+    override init() {
+        super.init()
+        if let rt = TokenStore.load("tb_refresh_token") {
+            refreshToken = rt
+            isSignedIn = true
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else { return ASPresentationAnchor() }
+        return window
+    }
+
+    // PKCE helpers
+    private func makeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    private func makeChallenge(from verifier: String) -> String {
+        let hash = SHA256.hash(data: Data(verifier.utf8))
+        return Data(hash).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    func signIn() {
+        let verifier = makeVerifier()
+        let challenge = makeChallenge(from: verifier)
+
+        var comps = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        comps.queryItems = [
+            URLQueryItem(name: "client_id", value: googleClientID),
+            URLQueryItem(name: "redirect_uri", value: googleRedirectURI),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: oauthScopes),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "access_type", value: "offline"),
+            URLQueryItem(name: "prompt", value: "consent"),
+        ]
+
+        let authSession = ASWebAuthenticationSession(url: comps.url!, callbackURLScheme: googleRedirectScheme) { [weak self] url, error in
+            guard let self, let url, error == nil,
+                  let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                      .queryItems?.first(where: { $0.name == "code" })?.value
+            else { return }
+            Task { @MainActor in await self.exchangeCode(code, verifier: verifier) }
+        }
+        authSession.presentationContextProvider = self
+        authSession.prefersEphemeralWebBrowserSession = false
+        session = authSession
+        authSession.start()
+    }
+
+    func signOut() {
+        accessToken = nil
+        refreshToken = nil
+        tokenExpiry = .distantPast
+        isSignedIn = false
+        TokenStore.delete("tb_refresh_token")
+    }
+
+    func getValidToken() async -> String? {
+        if let at = accessToken, tokenExpiry > Date() { return at }
+        if await refreshAccessToken() { return accessToken }
+        return nil
+    }
+
+    private func exchangeCode(_ code: String, verifier: String) async {
+        isLoading = true
+        defer { isLoading = false }
+
+        let body = [
+            "code": code,
+            "client_id": googleClientID,
+            "redirect_uri": googleRedirectURI,
+            "grant_type": "authorization_code",
+            "code_verifier": verifier,
+        ].map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0.value)" }
+         .joined(separator: "&")
+
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(body.utf8)
+
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let at = json["access_token"] as? String else { return }
+
+        accessToken = at
+        if let rt = json["refresh_token"] as? String {
+            refreshToken = rt
+            TokenStore.save("tb_refresh_token", rt)
+        }
+        if let exp = json["expires_in"] as? Double {
+            tokenExpiry = Date().addingTimeInterval(exp - 60)
+        }
+        isSignedIn = true
+    }
+
+    private func refreshAccessToken() async -> Bool {
+        guard let rt = refreshToken else { return false }
+        let body = "client_id=\(googleClientID)&refresh_token=\(rt)&grant_type=refresh_token"
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(body.utf8)
+
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let at = json["access_token"] as? String else {
+            signOut()
+            return false
+        }
+        accessToken = at
+        if let exp = json["expires_in"] as? Double {
+            tokenExpiry = Date().addingTimeInterval(exp - 60)
+        }
+        return true
+    }
+
+    func createMeetEvent(summary: String, start: Date, durationMinutes: Int, timeZoneId: String, attendeeEmail: String?) async throws -> String {
+        guard let token = await getValidToken() else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        let end = start.addingTimeInterval(Double(durationMinutes) * 60)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        var event: [String: Any] = [
+            "summary": summary,
+            "start": ["dateTime": iso.string(from: start), "timeZone": timeZoneId],
+            "end": ["dateTime": iso.string(from: end), "timeZone": timeZoneId],
+            "conferenceData": [
+                "createRequest": [
+                    "requestId": UUID().uuidString,
+                    "conferenceSolutionKey": ["type": "hangoutsMeet"],
+                ]
+            ],
+        ]
+        if let email = attendeeEmail, !email.isEmpty {
+            event["attendees"] = [["email": email]]
+        }
+
+        var req = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: event)
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
+            let detail = msg?["message"] as? String ?? "Request failed"
+            throw NSError(domain: "CalendarAPI", code: 0, userInfo: [NSLocalizedDescriptionKey: detail])
+        }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let link = json["hangoutLink"] as? String else {
+            throw URLError(.cannotParseResponse)
+        }
+        return link
+    }
+
+    struct ContactSuggestion: Identifiable {
+        let id = UUID()
+        let name: String
+        let email: String
+    }
+
+    func searchContacts(query: String) async -> [ContactSuggestion] {
+        guard !query.isEmpty, let token = await getValidToken() else { return [] }
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+
+        // Search saved contacts and "other contacts" (Gmail interactions) in parallel
+        async let saved = fetchPeople(
+            url: "https://people.googleapis.com/v1/people:searchContacts?query=\(encoded)&readMask=names,emailAddresses&pageSize=4",
+            token: token, key: "results", personKey: "person"
+        )
+        async let other = fetchPeople(
+            url: "https://people.googleapis.com/v1/otherContacts:search?query=\(encoded)&readMask=names,emailAddresses&pageSize=4",
+            token: token, key: "results", personKey: "person"
+        )
+
+        let all = await saved + other
+        // Deduplicate by email
+        var seen = Set<String>()
+        return all.filter { seen.insert($0.email.lowercased()).inserted }
+    }
+
+    private func fetchPeople(url: String, token: String, key: String, personKey: String) async -> [ContactSuggestion] {
+        guard let url = URL(string: url) else { return [] }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = json[key] as? [[String: Any]] else { return [] }
+
+        var suggestions: [ContactSuggestion] = []
+        for result in results {
+            let person = (result[personKey] as? [String: Any]) ?? result
+            guard let emails = person["emailAddresses"] as? [[String: Any]],
+                  let email = emails.first?["value"] as? String else { continue }
+            let name = (person["names"] as? [[String: Any]])?.first?["displayName"] as? String ?? ""
+            suggestions.append(ContactSuggestion(name: name, email: email))
+        }
+        return suggestions
+    }
+}
+
+// MARK: - Schedule Meet Sheet
+
+struct ScheduleMeetSheet: View {
+    let date: Date
+    let myEntry: TZEntry
+    let targetEntry: TZEntry
+    @ObservedObject var auth: GoogleAuthManager
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var duration = 30
+    @State private var attendeeEmail = ""
+    @State private var subject = "Meeting"
+    @State private var isCreating = false
+    @State private var meetLink: String?
+    @State private var errorMsg: String?
+    @State private var linkCopied = false
+    @State private var contactSuggestions: [GoogleAuthManager.ContactSuggestion] = []
+    @State private var searchTask: Task<Void, Never>?
+    @State private var showCustomDuration = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if !auth.isSignedIn {
+                    signInView
+                } else if let link = meetLink {
+                    successView(link: link)
+                } else {
+                    formView
+                }
+            }
+            .background(bgColor)
+            .scrollContentBackground(.hidden)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var signInView: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "video.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(.white.opacity(0.5))
+            Text("Sign in with Google to create\nMeet events from TimeBridge")
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+            Button { auth.signIn() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                    Text("Sign in with Google")
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(Color(red: 0.26, green: 0.52, blue: 0.96))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Schedule Meet")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        }
+    }
+
+    private func successView(link: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 48))
+                .foregroundStyle(.green)
+            Text("Meet Created!")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+            Text(link)
+                .font(.system(size: 14, design: .monospaced))
+                .foregroundStyle(accentBlue)
+                .multilineTextAlignment(.center)
+            Button {
+                UIPasteboard.general.string = link
+                linkCopied = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: linkCopied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(linkCopied ? "Copied!" : "Copy Meet Link")
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(linkCopied ? .green : .white)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(linkCopied ? Color.green.opacity(0.15) : accentBlue)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Schedule Meet")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
+    }
+
+    private var formView: some View {
+        Form {
+            Section {
+                TextField("Subject", text: $subject)
+                TextField("Attendee email (optional)", text: $attendeeEmail)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: attendeeEmail) { _, query in
+                        searchTask?.cancel()
+                        if query.count < 2 { contactSuggestions = []; return }
+                        searchTask = Task {
+                            try? await Task.sleep(for: .milliseconds(300))
+                            guard !Task.isCancelled else { return }
+                            let results = await auth.searchContacts(query: query)
+                            if !Task.isCancelled { contactSuggestions = results }
+                        }
+                    }
+                if !contactSuggestions.isEmpty {
+                    ForEach(contactSuggestions) { contact in
+                        Button {
+                            attendeeEmail = contact.email
+                            contactSuggestions = []
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if !contact.name.isEmpty {
+                                    Text(contact.name)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.white)
+                                }
+                                Text(contact.email)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                        }
+                    }
+                }
+            }
+            Section("Duration") {
+                let presets = [15, 30, 45, 60, 90]
+                Picker("Duration", selection: Binding(
+                    get: { presets.contains(duration) && !showCustomDuration ? duration : -1 },
+                    set: { if $0 != -1 { duration = $0; showCustomDuration = false } else { showCustomDuration.toggle() } }
+                )) {
+                    Text("15m").tag(15)
+                    Text("30m").tag(30)
+                    Text("45m").tag(45)
+                    Text("1h").tag(60)
+                    Text("90m").tag(90)
+                    Text(showCustomDuration ? durationLabel(duration) : "Custom").tag(-1)
+                }
+                .pickerStyle(.segmented)
+                if showCustomDuration {
+                    Picker("Minutes", selection: $duration) {
+                        ForEach(Array(stride(from: 5, through: 480, by: 5)), id: \.self) { m in
+                            Text(durationLabel(m)).tag(m)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(height: 120)
+                }
+            }
+            Section("Meeting Time") {
+                let tf = DateFormatter()
+                let _ = (tf.dateFormat = "h:mm a", tf.timeZone = myEntry.timeZone)
+                let ttf = DateFormatter()
+                let _ = (ttf.dateFormat = "h:mm a", ttf.timeZone = targetEntry.timeZone)
+                HStack {
+                    Text("You")
+                    Spacer()
+                    Text("\(tf.string(from: date)) \(myEntry.abbreviation(for: date))")
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("Target")
+                    Spacer()
+                    Text("\(ttf.string(from: date)) \(targetEntry.abbreviation(for: date))")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let errorMsg {
+                Section {
+                    Text(errorMsg).foregroundStyle(.red)
+                }
+            }
+        }
+        .navigationTitle("Schedule Meet")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                if isCreating {
+                    ProgressView()
+                } else {
+                    Button("Create") { Task { await createEvent() } }
+                }
+            }
+        }
+    }
+
+    private func durationLabel(_ m: Int) -> String {
+        let h = m / 60, r = m % 60
+        if h > 0 && r > 0 { return "\(h)h \(r)m" }
+        if h > 0 { return "\(h)h" }
+        return "\(m)m"
+    }
+
+    private func createEvent() async {
+        isCreating = true
+        errorMsg = nil
+        do {
+            let link = try await auth.createMeetEvent(
+                summary: subject,
+                start: date,
+                durationMinutes: duration,
+                timeZoneId: myEntry.timeZone.identifier,
+                attendeeEmail: attendeeEmail.isEmpty ? nil : attendeeEmail
+            )
+            meetLink = link
+        } catch {
+            errorMsg = error.localizedDescription
+        }
+        isCreating = false
+    }
+}
 
 // MARK: - (#4) Searchable Timezone Picker Sheet
 
@@ -211,14 +705,17 @@ struct TimezonePicker: View {
 
 struct ClockFaceView: View {
     let date: Date
+    let snappedDate: Date
     let entry: TZEntry
     let isTarget: Bool
+    let isScrubbing: Bool
 
     var body: some View {
         let tz = entry.timeZone
         let period = dayPeriod(for: date, in: tz)
         let h = hour24(for: date, in: tz)
         let icon = (h >= 6 && h < 18) ? "sun.max.fill" : "moon.fill"
+        let displayTime = isScrubbing ? formatTimeShort(snappedDate, tz: tz) : formatTime(date, tz: tz)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -230,7 +727,6 @@ struct ClockFaceView: View {
                 Image(systemName: icon)
                     .font(.system(size: 16))
                     .foregroundStyle(.white.opacity(0.7))
-                    // (#5) Animate icon changes
                     .contentTransition(.symbolEffect(.replace))
             }
 
@@ -238,13 +734,12 @@ struct ClockFaceView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white.opacity(0.85))
 
-            // (#5) Numeric rolling transition on time
-            Text(formatTime(date, tz: tz))
+            Text(displayTime)
                 .font(.system(size: 32, weight: .light, design: .default))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
-                .animation(.easeInOut(duration: 0.3), value: formatTime(date, tz: tz))
+                .animation(.easeInOut(duration: 0.3), value: displayTime)
                 .padding(.top, 2)
 
             HStack(spacing: 8) {
@@ -782,6 +1277,8 @@ struct ContentView: View {
     @State private var showTargetTzPicker = false
     @State private var swapRotation: Double = 0
     @State private var showCopied = false
+    @State private var showScheduleMeet = false
+    @StateObject private var googleAuth = GoogleAuthManager()
 
     private let swapFeedback = UIImpactFeedbackGenerator(style: .medium)
     private let copyFeedback = UIImpactFeedbackGenerator(style: .light)
@@ -792,6 +1289,19 @@ struct ContentView: View {
 
     private var simulated: Date {
         now.addingTimeInterval(offsetMinutes * 60)
+    }
+
+    /// Simulated time snapped to the nearest 15-min mark, seconds zeroed — for scheduling/copying
+    private var meetingTime: Date {
+        let sim = simulated
+        let cal = Calendar.current
+        let minute = cal.component(.minute, from: sim)
+        let snapped = ((minute + 7) / 15) * 15  // round to nearest 15
+        var comps = cal.dateComponents([.year, .month, .day, .hour], from: sim)
+        comps.minute = snapped % 60
+        if snapped == 60 { comps.hour = (comps.hour ?? 0) + 1 }
+        comps.second = 0
+        return cal.date(from: comps) ?? sim
     }
 
     var body: some View {
@@ -867,8 +1377,8 @@ struct ContentView: View {
 
                 // Clocks
                 HStack(spacing: 10) {
-                    ClockFaceView(date: simulated, entry: myEntry, isTarget: false)
-                    ClockFaceView(date: simulated, entry: targetEntry, isTarget: true)
+                    ClockFaceView(date: simulated, snappedDate: meetingTime, entry: myEntry, isTarget: false, isScrubbing: offsetMinutes != 0)
+                    ClockFaceView(date: simulated, snappedDate: meetingTime, entry: targetEntry, isTarget: true, isScrubbing: offsetMinutes != 0)
                 }
 
                 // Working hours (grouped with clocks)
@@ -896,23 +1406,23 @@ struct ContentView: View {
                     let tf = DateFormatter()
                     tf.dateFormat = "h:mm a"
                     tf.timeZone = myTz
-                    let myTime = tf.string(from: simulated)
+                    let myTime = tf.string(from: meetingTime)
                     tf.timeZone = targetTz
-                    let targetTime = tf.string(from: simulated)
+                    let targetTime = tf.string(from: meetingTime)
 
                     let df = DateFormatter()
                     df.dateFormat = "EEE, MMM d"
                     df.timeZone = myTz
-                    let myDate = df.string(from: simulated)
+                    let myDate = df.string(from: meetingTime)
                     df.timeZone = targetTz
-                    let targetDate = df.string(from: simulated)
+                    let targetDate = df.string(from: meetingTime)
 
                     let datePart = myDate == targetDate
                         ? myDate
                         : "\(myDate) / \(targetDate)"
 
-                    let myAbbr = myEntry.abbreviation(for: simulated)
-                    let targetAbbr = targetEntry.abbreviation(for: simulated)
+                    let myAbbr = myEntry.abbreviation(for: meetingTime)
+                    let targetAbbr = targetEntry.abbreviation(for: meetingTime)
                     let text = "\(datePart) — \(myTime) \(myAbbr) (\(myTz.identifier)) / \(targetTime) \(targetAbbr) (\(targetTz.identifier))"
                     UIPasteboard.general.string = text
                     copyFeedback.impactOccurred()
@@ -938,6 +1448,34 @@ struct ContentView: View {
                             .stroke(showCopied ? Color.green.opacity(0.4) : Color.white.opacity(0.1), lineWidth: 1)
                     )
                 }
+
+                // Schedule Google Meet
+                Button { showScheduleMeet = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 12))
+                        Text(googleAuth.isSignedIn ? "Schedule Google Meet" : "Sign in & Schedule Meet")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color(red: 0.26, green: 0.52, blue: 0.96).opacity(0.2))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color(red: 0.26, green: 0.52, blue: 0.96).opacity(0.35), lineWidth: 1)
+                    )
+                }
+
+                // Sign out link
+                if googleAuth.isSignedIn {
+                    Button { googleAuth.signOut() } label: {
+                        Text("Sign out of Google")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.3))
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -955,6 +1493,10 @@ struct ContentView: View {
         .sheet(isPresented: $showTargetTzPicker) {
             TimezonePicker(title: "Target Timezone", selectedId: $targetTzId)
                 .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showScheduleMeet) {
+            ScheduleMeetSheet(date: meetingTime, myEntry: myEntry, targetEntry: targetEntry, auth: googleAuth)
+                .presentationDetents([.medium, .large])
         }
     }
 
