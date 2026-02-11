@@ -7,36 +7,46 @@ struct TZEntry: Identifiable, Hashable {
     let label: String
     let identifier: String
     let offset: Double
+    let stdAbbr: String
+    let dstAbbr: String?
 
     var timeZone: TimeZone { TimeZone(identifier: identifier) ?? .current }
+
+    /// Returns the correct abbreviation for a given date (handles DST)
+    func abbreviation(for date: Date) -> String {
+        if let dst = dstAbbr, timeZone.isDaylightSavingTime(for: date) {
+            return dst
+        }
+        return stdAbbr
+    }
 }
 
 let timezones: [TZEntry] = [
-    TZEntry(id: "honolulu", label: "Honolulu (HST)", identifier: "Pacific/Honolulu", offset: -10),
-    TZEntry(id: "anchorage", label: "Anchorage (AKST)", identifier: "America/Anchorage", offset: -9),
-    TZEntry(id: "losangeles", label: "Los Angeles (PST)", identifier: "America/Los_Angeles", offset: -8),
-    TZEntry(id: "denver", label: "Denver (MST)", identifier: "America/Denver", offset: -7),
-    TZEntry(id: "slc", label: "Salt Lake City (MST)", identifier: "America/Denver", offset: -7),
-    TZEntry(id: "phoenix", label: "Phoenix (MST)", identifier: "America/Phoenix", offset: -7),
-    TZEntry(id: "chicago", label: "Chicago (CST)", identifier: "America/Chicago", offset: -6),
-    TZEntry(id: "minneapolis", label: "Minneapolis (CST)", identifier: "America/Chicago", offset: -6),
-    TZEntry(id: "newyork", label: "New York (EST)", identifier: "America/New_York", offset: -5),
-    TZEntry(id: "saopaulo", label: "São Paulo (BRT)", identifier: "America/Sao_Paulo", offset: -3),
-    TZEntry(id: "london", label: "London (GMT)", identifier: "Europe/London", offset: 0),
-    TZEntry(id: "warsaw", label: "Warsaw (CET)", identifier: "Europe/Warsaw", offset: 1),
-    TZEntry(id: "sofia", label: "Sofia (EET)", identifier: "Europe/Sofia", offset: 2),
-    TZEntry(id: "cairo", label: "Cairo / Alexandria (EET)", identifier: "Africa/Cairo", offset: 2),
-    TZEntry(id: "johannesburg", label: "Johannesburg (SAST)", identifier: "Africa/Johannesburg", offset: 2),
-    TZEntry(id: "istanbul", label: "Istanbul (TRT)", identifier: "Europe/Istanbul", offset: 3),
-    TZEntry(id: "dubai", label: "Dubai (GST)", identifier: "Asia/Dubai", offset: 4),
-    TZEntry(id: "mumbai", label: "Mumbai (IST)", identifier: "Asia/Kolkata", offset: 5.5),
-    TZEntry(id: "bangkok", label: "Bangkok (ICT)", identifier: "Asia/Bangkok", offset: 7),
-    TZEntry(id: "hongkong", label: "Hong Kong (HKT)", identifier: "Asia/Hong_Kong", offset: 8),
-    TZEntry(id: "singapore", label: "Singapore (SGT)", identifier: "Asia/Singapore", offset: 8),
-    TZEntry(id: "tokyo", label: "Tokyo (JST)", identifier: "Asia/Tokyo", offset: 9),
-    TZEntry(id: "adelaide", label: "Adelaide (ACDT)", identifier: "Australia/Adelaide", offset: 10.5),
-    TZEntry(id: "sydney", label: "Sydney (AEDT)", identifier: "Australia/Sydney", offset: 11),
-    TZEntry(id: "auckland", label: "Auckland (NZDT)", identifier: "Pacific/Auckland", offset: 13),
+    TZEntry(id: "honolulu", label: "Honolulu (HST)", identifier: "Pacific/Honolulu", offset: -10, stdAbbr: "HST", dstAbbr: nil),
+    TZEntry(id: "anchorage", label: "Anchorage (AKST)", identifier: "America/Anchorage", offset: -9, stdAbbr: "AKST", dstAbbr: "AKDT"),
+    TZEntry(id: "losangeles", label: "Los Angeles (PST)", identifier: "America/Los_Angeles", offset: -8, stdAbbr: "PST", dstAbbr: "PDT"),
+    TZEntry(id: "denver", label: "Denver (MST)", identifier: "America/Denver", offset: -7, stdAbbr: "MST", dstAbbr: "MDT"),
+    TZEntry(id: "slc", label: "Salt Lake City (MST)", identifier: "America/Denver", offset: -7, stdAbbr: "MST", dstAbbr: "MDT"),
+    TZEntry(id: "phoenix", label: "Phoenix (MST)", identifier: "America/Phoenix", offset: -7, stdAbbr: "MST", dstAbbr: nil),
+    TZEntry(id: "chicago", label: "Chicago (CST)", identifier: "America/Chicago", offset: -6, stdAbbr: "CST", dstAbbr: "CDT"),
+    TZEntry(id: "minneapolis", label: "Minneapolis (CST)", identifier: "America/Chicago", offset: -6, stdAbbr: "CST", dstAbbr: "CDT"),
+    TZEntry(id: "newyork", label: "New York (EST)", identifier: "America/New_York", offset: -5, stdAbbr: "EST", dstAbbr: "EDT"),
+    TZEntry(id: "saopaulo", label: "São Paulo (BRT)", identifier: "America/Sao_Paulo", offset: -3, stdAbbr: "BRT", dstAbbr: nil),
+    TZEntry(id: "london", label: "London (GMT)", identifier: "Europe/London", offset: 0, stdAbbr: "GMT", dstAbbr: "BST"),
+    TZEntry(id: "warsaw", label: "Warsaw (CET)", identifier: "Europe/Warsaw", offset: 1, stdAbbr: "CET", dstAbbr: "CEST"),
+    TZEntry(id: "sofia", label: "Sofia (EET)", identifier: "Europe/Sofia", offset: 2, stdAbbr: "EET", dstAbbr: "EEST"),
+    TZEntry(id: "cairo", label: "Cairo / Alexandria (EET)", identifier: "Africa/Cairo", offset: 2, stdAbbr: "EET", dstAbbr: "EEST"),
+    TZEntry(id: "johannesburg", label: "Johannesburg (SAST)", identifier: "Africa/Johannesburg", offset: 2, stdAbbr: "SAST", dstAbbr: nil),
+    TZEntry(id: "istanbul", label: "Istanbul (TRT)", identifier: "Europe/Istanbul", offset: 3, stdAbbr: "TRT", dstAbbr: nil),
+    TZEntry(id: "dubai", label: "Dubai (GST)", identifier: "Asia/Dubai", offset: 4, stdAbbr: "GST", dstAbbr: nil),
+    TZEntry(id: "mumbai", label: "Mumbai (IST)", identifier: "Asia/Kolkata", offset: 5.5, stdAbbr: "IST", dstAbbr: nil),
+    TZEntry(id: "bangkok", label: "Bangkok (ICT)", identifier: "Asia/Bangkok", offset: 7, stdAbbr: "ICT", dstAbbr: nil),
+    TZEntry(id: "hongkong", label: "Hong Kong (HKT)", identifier: "Asia/Hong_Kong", offset: 8, stdAbbr: "HKT", dstAbbr: nil),
+    TZEntry(id: "singapore", label: "Singapore (SGT)", identifier: "Asia/Singapore", offset: 8, stdAbbr: "SGT", dstAbbr: nil),
+    TZEntry(id: "tokyo", label: "Tokyo (JST)", identifier: "Asia/Tokyo", offset: 9, stdAbbr: "JST", dstAbbr: nil),
+    TZEntry(id: "adelaide", label: "Adelaide (ACST)", identifier: "Australia/Adelaide", offset: 9.5, stdAbbr: "ACST", dstAbbr: "ACDT"),
+    TZEntry(id: "sydney", label: "Sydney (AEST)", identifier: "Australia/Sydney", offset: 10, stdAbbr: "AEST", dstAbbr: "AEDT"),
+    TZEntry(id: "auckland", label: "Auckland (NZST)", identifier: "Pacific/Auckland", offset: 12, stdAbbr: "NZST", dstAbbr: "NZDT"),
 ]
 
 // (#1) Auto-detect: find best matching entry for the device timezone
@@ -771,8 +781,10 @@ struct ContentView: View {
     @State private var showMyTzPicker = false
     @State private var showTargetTzPicker = false
     @State private var swapRotation: Double = 0
+    @State private var showCopied = false
 
     private let swapFeedback = UIImpactFeedbackGenerator(style: .medium)
+    private let copyFeedback = UIImpactFeedbackGenerator(style: .light)
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var myEntry: TZEntry { timezones.first { $0.id == myTzId } ?? timezones[0] }
@@ -876,6 +888,56 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+
+                // Copy meeting time
+                Button {
+                    let myTz = myEntry.timeZone
+                    let targetTz = targetEntry.timeZone
+                    let tf = DateFormatter()
+                    tf.dateFormat = "h:mm a"
+                    tf.timeZone = myTz
+                    let myTime = tf.string(from: simulated)
+                    tf.timeZone = targetTz
+                    let targetTime = tf.string(from: simulated)
+
+                    let df = DateFormatter()
+                    df.dateFormat = "EEE, MMM d"
+                    df.timeZone = myTz
+                    let myDate = df.string(from: simulated)
+                    df.timeZone = targetTz
+                    let targetDate = df.string(from: simulated)
+
+                    let datePart = myDate == targetDate
+                        ? myDate
+                        : "\(myDate) / \(targetDate)"
+
+                    let myAbbr = myEntry.abbreviation(for: simulated)
+                    let targetAbbr = targetEntry.abbreviation(for: simulated)
+                    let text = "\(datePart) — \(myTime) \(myAbbr) (\(myTz.identifier)) / \(targetTime) \(targetAbbr) (\(targetTz.identifier))"
+                    UIPasteboard.general.string = text
+                    copyFeedback.impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.2)) { showCopied = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        withAnimation(.easeInOut(duration: 0.3)) { showCopied = false }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: showCopied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 12))
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(showCopied ? "Copied!" : "Copy meeting time")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(showCopied ? .green : .white.opacity(0.7))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(showCopied ? Color.green.opacity(0.4) : Color.white.opacity(0.1), lineWidth: 1)
+                    )
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
