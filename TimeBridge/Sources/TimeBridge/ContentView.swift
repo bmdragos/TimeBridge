@@ -80,10 +80,10 @@ enum DayPeriod {
 
     var color: Color {
         switch self {
-        case .morning: Color(red: 1.0, green: 0.72, blue: 0.1)
-        case .afternoon: Color(red: 0.33, green: 0.58, blue: 1.0)
-        case .evening: Color(red: 0.65, green: 0.45, blue: 1.0)
-        case .night: Color(red: 0.5, green: 0.56, blue: 0.68)
+        case .morning: Color(red: 1.0, green: 0.6, blue: 0.35)
+        case .afternoon: Color(red: 0.4, green: 0.85, blue: 0.9)
+        case .evening: Color(red: 0.8, green: 0.478, blue: 0.941)    // #CC7AF0
+        case .night: Color(red: 0.647, green: 0.6, blue: 0.871)      // #A599DE
         }
     }
 
@@ -154,11 +154,13 @@ func dayDiff(from tz1: TimeZone, to tz2: TimeZone, at date: Date) -> String? {
 
 // MARK: - Colors
 
-let bgColor = Color(red: 0.06, green: 0.06, blue: 0.09)
-let cardBorder = Color.white.opacity(0.12)
-let subtleText = Color.white.opacity(0.55)
+let bgColor = Color(red: 0.047, green: 0.039, blue: 0.078)         // #0C0A14
+let cardBorder = Color(red: 0.5, green: 0.35, blue: 0.7).opacity(0.2)
+let subtleText = Color.white.opacity(0.6)
 let dimText = Color.white.opacity(0.5)
-let accentBlue = Color(red: 0.33, green: 0.58, blue: 1.0)
+let accentCyan = Color(red: 0.21, green: 0.98, blue: 0.96)        // #36F9F6
+let accentPink = Color(red: 1.0, green: 0.49, blue: 0.86)         // #FF7EDB
+let cardSurface = Color(red: 0.14, green: 0.11, blue: 0.18)       // #241B2F
 
 // MARK: - Google Calendar Integration
 
@@ -470,7 +472,7 @@ struct ScheduleMeetSheet: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-                .background(Color(red: 0.26, green: 0.52, blue: 0.96))
+                .background(accentPink.opacity(0.6))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -492,7 +494,7 @@ struct ScheduleMeetSheet: View {
                 .foregroundStyle(.white)
             Text(link)
                 .font(.system(size: 14, design: .monospaced))
-                .foregroundStyle(accentBlue)
+                .foregroundStyle(accentCyan)
                 .multilineTextAlignment(.center)
             Button {
                 UIPasteboard.general.string = link
@@ -507,7 +509,7 @@ struct ScheduleMeetSheet: View {
                 .foregroundStyle(linkCopied ? .green : .white)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
-                .background(linkCopied ? Color.green.opacity(0.15) : accentBlue)
+                .background(linkCopied ? Color.green.opacity(0.15) : accentPink)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -679,12 +681,12 @@ struct TimezonePicker: View {
                         if tz.id == selectedId {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(accentBlue)
+                                .foregroundStyle(accentCyan)
                         }
                     }
                     .padding(.vertical, 2)
                 }
-                .listRowBackground(Color.white.opacity(0.07))
+                .listRowBackground(cardSurface.opacity(0.5))
             }
             .listStyle(.plain)
             .searchable(text: $searchText, prompt: "Search cities or timezones")
@@ -693,7 +695,7 @@ struct TimezonePicker: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(accentBlue)
+                        .foregroundStyle(accentCyan)
                 }
             }
         }
@@ -807,7 +809,7 @@ struct ScrubberView: View {
                 Text(label)
                     .font(.system(size: 14, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(offsetMinutes == 0 ? subtleText : accentBlue)
+                    .foregroundStyle(offsetMinutes == 0 ? subtleText : accentCyan)
                     .contentTransition(.numericText())
                     .animation(.easeInOut(duration: 0.15), value: label)
             }
@@ -837,15 +839,15 @@ struct ScrubberView: View {
                     let activeLeft = offsetMinutes >= 0 ? center : thumbX
                     let activeWidth = offsetMinutes >= 0 ? (thumbX - center) : (center - thumbX)
                     Capsule()
-                        .fill(accentBlue)
+                        .fill(accentCyan)
                         .frame(width: max(0, activeWidth), height: 3)
                         .offset(x: activeLeft)
 
                     // Thumb
                     Circle()
-                        .fill(accentBlue)
+                        .fill(accentCyan)
                         .frame(width: 22, height: 22)
-                        .shadow(color: accentBlue.opacity(0.4), radius: 6)
+                        .shadow(color: accentCyan.opacity(0.4), radius: 6)
                         .offset(x: thumbX - 11)
                 }
                 .frame(height: 40)
@@ -898,7 +900,7 @@ struct ScrubberView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 16)
-        .background(Color.white.opacity(0.05))
+        .background(cardSurface.opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(cardBorder, lineWidth: 1))
     }
@@ -929,7 +931,7 @@ struct QuickOffsetsView: View {
                         .foregroundStyle(.white.opacity(0.65))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(mins == 0 ? Color.white.opacity(0.1) : Color.white.opacity(0.04))
+                        .background(mins == 0 ? cardSurface : Color.white.opacity(0.04))
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .overlay(
                             RoundedRectangle(cornerRadius: 6)
@@ -1022,8 +1024,8 @@ struct WorkingHoursBar: View {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(Color.white.opacity(0.06))
 
-                    rangeRect(start: myStart, end: myEnd, width: w, color: accentBlue.opacity(0.4), yOffset: 0, height: 18)
-                    rangeRect(start: theirStartInMyTz, end: theirEndInMyTz, width: w, color: Color(red: 1.0, green: 0.72, blue: 0.1).opacity(0.4), yOffset: 18, height: 18)
+                    rangeRect(start: myStart, end: myEnd, width: w, color: accentCyan.opacity(0.4), yOffset: 0, height: 18)
+                    rangeRect(start: theirStartInMyTz, end: theirEndInMyTz, width: w, color: accentPink.opacity(0.35), yOffset: 18, height: 18)
 
                     ForEach(Array(overlapSegments.enumerated()), id: \.offset) { _, seg in
                         let x = seg.start / 24 * w
@@ -1053,8 +1055,8 @@ struct WorkingHoursBar: View {
             .padding(.top, 2)
 
             HStack(spacing: 16) {
-                legendDot(color: accentBlue.opacity(0.7), text: "You (8a–6p)")
-                legendDot(color: Color(red: 1.0, green: 0.72, blue: 0.1).opacity(0.7), text: "Target (8a–6p)")
+                legendDot(color: accentCyan.opacity(0.7), text: "You (8a–6p)")
+                legendDot(color: accentPink.opacity(0.7), text: "Target (8a–6p)")
                 legendDot(
                     color: overlapHours > 0 ? Color.green.opacity(0.6) : Color.white.opacity(0.15),
                     text: overlapHours > 0 ? "\(Int(overlapHours))h overlap" : "No overlap"
@@ -1064,7 +1066,7 @@ struct WorkingHoursBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Color.white.opacity(0.05))
+        .background(cardSurface.opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(cardBorder, lineWidth: 1))
     }
@@ -1074,16 +1076,16 @@ struct WorkingHoursBar: View {
         let wraps = end <= start
         if wraps {
             Rectangle()
-                .fill(color)
+                .fill(LinearGradient(colors: [color, color.opacity(0.65)], startPoint: .top, endPoint: .bottom))
                 .frame(width: (24 - start) / 24 * width, height: height)
                 .offset(x: start / 24 * width, y: yOffset)
             Rectangle()
-                .fill(color)
+                .fill(LinearGradient(colors: [color, color.opacity(0.65)], startPoint: .top, endPoint: .bottom))
                 .frame(width: end / 24 * width, height: height)
                 .offset(y: yOffset)
         } else {
             Rectangle()
-                .fill(color)
+                .fill(LinearGradient(colors: [color, color.opacity(0.65)], startPoint: .top, endPoint: .bottom))
                 .frame(width: (end - start) / 24 * width, height: height)
                 .offset(x: start / 24 * width, y: yOffset)
         }
@@ -1184,8 +1186,8 @@ struct SunHorizonView: View {
     private let halfCycle: Double = 12
     @State private var startDate = Date()
 
-    private let sunColor = Color(red: 1.0, green: 0.72, blue: 0.1)
-    private let moonColor = Color(red: 0.7, green: 0.78, blue: 0.95)
+    private let sunColor = Color(red: 1.0, green: 0.55, blue: 0.35)
+    private let moonColor = Color(red: 0.7, green: 0.55, blue: 0.95)
 
     var body: some View {
         TimelineView(.animation) { timeline in
@@ -1197,11 +1199,12 @@ struct SunHorizonView: View {
                 ? cyclePos / halfCycle
                 : (cyclePos - halfCycle) / halfCycle
 
-            // Soft fade at edges (0→1 over first 8%, 1→0 over last 8%)
-            let edgeFade = min(min(progress, 1 - progress) / 0.08, 1.0)
-
-            // Gentle glow breathing
-            let breathe = 1.0 + 0.15 * sin(elapsed * 2.8)
+            // Brightness peaks at midpoint, fades to zero at ends
+            let edgeFade = sin(progress * .pi)
+            // Sharp flare peak — only at apex
+            let rawFlare = pow(sin(progress * .pi), 16)
+            let flarePeak = isSun ? rawFlare : rawFlare * 0.2
+            let orbColor = isSun ? sunColor : moonColor
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -1209,7 +1212,10 @@ struct SunHorizonView: View {
                 let pt = horizonPoint(at: progress, height: h)
                 let orbX = pt.x * w
                 let orbY = pt.y * h
-                let glowRadius = 14.0 * breathe
+                // Moon flare offset — shift to illuminated crescent edge (left side)
+                let flareX = isSun ? orbX : orbX - 3
+                let flareY = isSun ? orbY : orbY + 0.5
+                let glowRadius = 14.0 * edgeFade
 
                 ZStack {
                     // The path ribbon — tints toward sun or moon color
@@ -1218,9 +1224,9 @@ struct SunHorizonView: View {
                             LinearGradient(
                                 colors: [
                                     Color.white.opacity(0.04),
-                                    (isSun ? sunColor : moonColor).opacity(0.12),
-                                    (isSun ? sunColor : moonColor).opacity(0.18),
-                                    (isSun ? sunColor : moonColor).opacity(0.12),
+                                    orbColor.opacity(0.12),
+                                    orbColor.opacity(0.18),
+                                    orbColor.opacity(0.12),
                                     Color.white.opacity(0.04),
                                 ],
                                 startPoint: .leading,
@@ -1228,13 +1234,13 @@ struct SunHorizonView: View {
                             )
                         )
 
-                    // Glow (outer) — breathes and fades at edges
+                    // Glow (outer)
                     Circle()
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    (isSun ? sunColor : moonColor).opacity(0.25 * edgeFade),
-                                    (isSun ? sunColor : moonColor).opacity(0.0),
+                                    orbColor.opacity(0.25 * edgeFade),
+                                    orbColor.opacity(0.0),
                                 ],
                                 center: .center,
                                 startRadius: 0,
@@ -1242,24 +1248,80 @@ struct SunHorizonView: View {
                             )
                         )
                         .frame(width: glowRadius * 2, height: glowRadius * 2)
-                        .position(x: orbX, y: orbY)
+                        .position(x: flareX, y: flareY)
+
+                    // Lens flare — 4-point star streaks
+                    ForEach([0.0, 90.0, 45.0, -45.0], id: \.self) { angle in
+                        let isPrimary = angle == 0.0 || angle == 90.0
+                        Ellipse()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        .clear,
+                                        orbColor.opacity(0.2 * flarePeak),
+                                        .white.opacity((isPrimary ? 0.6 : 0.3) * flarePeak),
+                                        orbColor.opacity(0.2 * flarePeak),
+                                        .clear,
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(
+                                width: isPrimary ? 140 : 90,
+                                height: isPrimary ? 2.5 : 1.5
+                            )
+                            .rotationEffect(.degrees(angle))
+                            .position(x: flareX, y: flareY)
+                    }
+
+                    // Lens flare — soft bloom
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    .white.opacity(0.7 * flarePeak),
+                                    orbColor.opacity(0.3 * flarePeak),
+                                    orbColor.opacity(0.08 * flarePeak),
+                                    .clear,
+                                ],
+                                center: .center,
+                                startRadius: 0,
+                                endRadius: 20
+                            )
+                        )
+                        .frame(width: 40, height: 40)
+                        .position(x: flareX, y: flareY)
+
+                    // Lens flare — chromatic spots
+                    Circle()
+                        .fill(accentCyan.opacity(0.25 * flarePeak))
+                        .frame(width: 4, height: 4)
+                        .blur(radius: 1.5)
+                        .position(x: flareX - 18, y: flareY + 3)
+                    Circle()
+                        .fill(accentPink.opacity(0.25 * flarePeak))
+                        .frame(width: 3, height: 3)
+                        .blur(radius: 1)
+                        .position(x: flareX + 22, y: flareY - 2)
 
                     if isSun {
                         // Sun dot
                         Circle()
-                            .fill(Color(red: 1.0, green: 0.82, blue: 0.3))
+                            .fill(Color(red: 1.0, green: 0.65, blue: 0.45))
                             .frame(width: 6, height: 6)
-                            .shadow(color: sunColor.opacity(0.6 * edgeFade), radius: 4 * breathe)
+                            .shadow(color: sunColor.opacity(0.6 * edgeFade), radius: 4 * edgeFade)
                             .opacity(edgeFade)
                             .position(x: orbX, y: orbY)
                     } else {
                         // Crescent moon
                         CrescentMoonView(size: 8, color: moonColor.opacity(0.9))
-                            .shadow(color: moonColor.opacity(0.5 * edgeFade), radius: 4 * breathe)
+                            .shadow(color: moonColor.opacity(0.5 * edgeFade), radius: 4 * edgeFade)
                             .opacity(edgeFade)
                             .position(x: orbX, y: orbY)
                     }
                 }
+                .compositingGroup()
             }
         }
     }
@@ -1310,14 +1372,15 @@ struct ContentView: View {
                 // Header with sun horizon
                 ZStack {
                     SunHorizonView()
-                        .frame(height: 52)
+                        .frame(height: 72)
                         .allowsHitTesting(false)
 
                     Text("Time Bridge")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
+                        .padding(.top, 12)
                 }
-                .padding(.top, 4)
+                .padding(.top, 0)
 
                 // Timezone pickers with inline swap
                 HStack(spacing: 8) {
@@ -1337,12 +1400,12 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "arrow.left.arrow.right")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(accentBlue)
+                            .foregroundStyle(accentPink)
                             .rotationEffect(.degrees(swapRotation))
                             .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.07))
+                            .background(cardSurface)
                             .clipShape(Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                            .overlay(Circle().stroke(accentPink.opacity(0.25), lineWidth: 1))
                     }
                     .padding(.top, 14) // align with picker buttons (below labels)
 
@@ -1364,14 +1427,14 @@ struct ContentView: View {
                         if let dd = dayDiff(from: myEntry.timeZone, to: targetEntry.timeZone, at: simulated) {
                             Text(dd)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.1))
+                                .foregroundStyle(accentPink)
                         }
                     }
                     .font(.system(size: 13))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.07), in: Capsule())
-                    .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    .background(cardSurface.opacity(0.5), in: Capsule())
+                    .overlay(Capsule().stroke(cardBorder, lineWidth: 1))
                     Spacer()
                 }
 
@@ -1441,11 +1504,11 @@ struct ContentView: View {
                     .foregroundStyle(showCopied ? .green : .white.opacity(0.7))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(Color.white.opacity(0.06))
+                    .background(cardSurface.opacity(0.5))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(showCopied ? Color.green.opacity(0.4) : Color.white.opacity(0.1), lineWidth: 1)
+                            .stroke(showCopied ? Color.green.opacity(0.4) : cardBorder, lineWidth: 1)
                     )
                 }
 
@@ -1460,11 +1523,11 @@ struct ContentView: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(Color(red: 0.26, green: 0.52, blue: 0.96).opacity(0.2))
+                    .background(accentPink.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color(red: 0.26, green: 0.52, blue: 0.96).opacity(0.35), lineWidth: 1)
+                            .stroke(accentPink.opacity(0.3), lineWidth: 1)
                     )
                 }
 
@@ -1520,11 +1583,11 @@ struct ContentView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.07))
+                .background(cardSurface.opacity(0.5))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        .stroke(cardBorder, lineWidth: 1)
                 )
             }
         }
