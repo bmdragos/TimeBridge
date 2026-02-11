@@ -11,8 +11,17 @@ struct TZEntry: Identifiable, Hashable {
     let offset: Double
     let stdAbbr: String
     let dstAbbr: String?
+    let timeZone: TimeZone
 
-    var timeZone: TimeZone { TimeZone(identifier: identifier) ?? .current }
+    init(id: String, label: String, identifier: String, offset: Double, stdAbbr: String, dstAbbr: String?) {
+        self.id = id
+        self.label = label
+        self.identifier = identifier
+        self.offset = offset
+        self.stdAbbr = stdAbbr
+        self.dstAbbr = dstAbbr
+        self.timeZone = TimeZone(identifier: identifier) ?? .current
+    }
 
     /// Returns the correct abbreviation for a given date (handles DST)
     func abbreviation(for date: Date) -> String {
@@ -50,6 +59,8 @@ let timezones: [TZEntry] = [
     TZEntry(id: "sydney", label: "Sydney (AEST)", identifier: "Australia/Sydney", offset: 10, stdAbbr: "AEST", dstAbbr: "AEDT"),
     TZEntry(id: "auckland", label: "Auckland (NZST)", identifier: "Pacific/Auckland", offset: 12, stdAbbr: "NZST", dstAbbr: "NZDT"),
 ]
+
+private let timezoneLookup: [String: TZEntry] = Dictionary(uniqueKeysWithValues: timezones.map { ($0.id, $0) })
 
 // (#1) Auto-detect: find best matching entry for the device timezone
 func detectLocalTzId() -> String {
@@ -104,25 +115,26 @@ func dayPeriod(for date: Date, in tz: TimeZone) -> DayPeriod {
     return .night
 }
 
-func formatTime(_ date: Date, tz: TimeZone) -> String {
+private let timeFormatter: DateFormatter = {
     let f = DateFormatter()
-    f.timeZone = tz
-    f.dateFormat = "h:mm:ss a"
-    return f.string(from: date)
-}
-
-func formatTimeShort(_ date: Date, tz: TimeZone) -> String {
-    let f = DateFormatter()
-    f.timeZone = tz
     f.dateFormat = "h:mm a"
-    return f.string(from: date)
+    return f
+}()
+
+private let dateFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "EEE, MMM d"
+    return f
+}()
+
+func formatTime(_ date: Date, tz: TimeZone) -> String {
+    timeFormatter.timeZone = tz
+    return timeFormatter.string(from: date)
 }
 
 func formatDate(_ date: Date, tz: TimeZone) -> String {
-    let f = DateFormatter()
-    f.timeZone = tz
-    f.dateFormat = "EEE, MMM d"
-    return f.string(from: date)
+    dateFormatter.timeZone = tz
+    return dateFormatter.string(from: date)
 }
 
 func offsetDiff(from tz1: TimeZone, to tz2: TimeZone, at date: Date) -> String {
@@ -584,20 +596,16 @@ struct ScheduleMeetSheet: View {
                 }
             }
             Section("Meeting Time") {
-                let tf = DateFormatter()
-                let _ = (tf.dateFormat = "h:mm a", tf.timeZone = myEntry.timeZone)
-                let ttf = DateFormatter()
-                let _ = (ttf.dateFormat = "h:mm a", ttf.timeZone = targetEntry.timeZone)
                 HStack {
                     Text("You")
                     Spacer()
-                    Text("\(tf.string(from: date)) \(myEntry.abbreviation(for: date))")
+                    Text("\(formatTime(date, tz: myEntry.timeZone)) \(myEntry.abbreviation(for: date))")
                         .foregroundStyle(.secondary)
                 }
                 HStack {
                     Text("Target")
                     Spacer()
-                    Text("\(ttf.string(from: date)) \(targetEntry.abbreviation(for: date))")
+                    Text("\(formatTime(date, tz: targetEntry.timeZone)) \(targetEntry.abbreviation(for: date))")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -707,17 +715,15 @@ struct TimezonePicker: View {
 
 struct ClockFaceView: View {
     let date: Date
-    let snappedDate: Date
     let entry: TZEntry
     let isTarget: Bool
-    let isScrubbing: Bool
 
     var body: some View {
         let tz = entry.timeZone
         let period = dayPeriod(for: date, in: tz)
         let h = hour24(for: date, in: tz)
         let icon = (h >= 6 && h < 18) ? "sun.max.fill" : "moon.fill"
-        let displayTime = isScrubbing ? formatTimeShort(snappedDate, tz: tz) : formatTime(date, tz: tz)
+        let displayTime = formatTime(date, tz: tz)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -1233,99 +1239,98 @@ struct SunHorizonView: View {
                                 endPoint: .trailing
                             )
                         )
-
-                    // Glow (outer)
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    orbColor.opacity(0.25 * edgeFade),
-                                    orbColor.opacity(0.0),
-                                ],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: glowRadius
-                            )
-                        )
-                        .frame(width: glowRadius * 2, height: glowRadius * 2)
-                        .position(x: flareX, y: flareY)
-
-                    // Lens flare — 4-point star streaks
-                    ForEach([0.0, 90.0, 45.0, -45.0], id: \.self) { angle in
-                        let isPrimary = angle == 0.0 || angle == 90.0
-                        Ellipse()
+                        // Glow (outer)
+                        Circle()
                             .fill(
-                                LinearGradient(
+                                RadialGradient(
                                     colors: [
-                                        .clear,
-                                        orbColor.opacity(0.2 * flarePeak),
-                                        .white.opacity((isPrimary ? 0.6 : 0.3) * flarePeak),
-                                        orbColor.opacity(0.2 * flarePeak),
-                                        .clear,
+                                        orbColor.opacity(0.25 * edgeFade),
+                                        orbColor.opacity(0.0),
                                     ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                                    center: .center,
+                                    startRadius: 0,
+                                    endRadius: glowRadius
                                 )
                             )
-                            .frame(
-                                width: isPrimary ? 140 : 90,
-                                height: isPrimary ? 2.5 : 1.5
-                            )
-                            .rotationEffect(.degrees(angle))
+                            .frame(width: glowRadius * 2, height: glowRadius * 2)
                             .position(x: flareX, y: flareY)
-                    }
 
-                    // Lens flare — soft bloom
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    .white.opacity(0.7 * flarePeak),
-                                    orbColor.opacity(0.3 * flarePeak),
-                                    orbColor.opacity(0.08 * flarePeak),
-                                    .clear,
-                                ],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: 20
-                            )
-                        )
-                        .frame(width: 40, height: 40)
-                        .position(x: flareX, y: flareY)
+                        // Lens flare — 4-point star streaks
+                        ForEach([0.0, 90.0, 45.0, -45.0], id: \.self) { angle in
+                            let isPrimary = angle == 0.0 || angle == 90.0
+                            Ellipse()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            .clear,
+                                            orbColor.opacity(0.2 * flarePeak),
+                                            .white.opacity((isPrimary ? 0.6 : 0.3) * flarePeak),
+                                            orbColor.opacity(0.2 * flarePeak),
+                                            .clear,
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(
+                                    width: isPrimary ? 140 : 90,
+                                    height: isPrimary ? 2.5 : 1.5
+                                )
+                                .rotationEffect(.degrees(angle))
+                                .position(x: flareX, y: flareY)
+                        }
 
-                    // Lens flare — chromatic spots
-                    Circle()
-                        .fill(accentCyan.opacity(0.25 * flarePeak))
-                        .frame(width: 4, height: 4)
-                        .blur(radius: 1.5)
-                        .position(x: flareX - 18, y: flareY + 3)
-                    Circle()
-                        .fill(accentPink.opacity(0.25 * flarePeak))
-                        .frame(width: 3, height: 3)
-                        .blur(radius: 1)
-                        .position(x: flareX + 22, y: flareY - 2)
-
-                    if isSun {
-                        // Sun dot
+                        // Lens flare — soft bloom
                         Circle()
-                            .fill(Color(red: 1.0, green: 0.65, blue: 0.45))
-                            .frame(width: 6, height: 6)
-                            .shadow(color: sunColor.opacity(0.6 * edgeFade), radius: 4 * edgeFade)
-                            .opacity(edgeFade)
-                            .position(x: orbX, y: orbY)
-                    } else {
-                        // Crescent moon
-                        CrescentMoonView(size: 8, color: moonColor.opacity(0.9))
-                            .shadow(color: moonColor.opacity(0.5 * edgeFade), radius: 4 * edgeFade)
-                            .opacity(edgeFade)
-                            .position(x: orbX, y: orbY)
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        .white.opacity(0.7 * flarePeak),
+                                        orbColor.opacity(0.3 * flarePeak),
+                                        orbColor.opacity(0.08 * flarePeak),
+                                        .clear,
+                                    ],
+                                    center: .center,
+                                    startRadius: 0,
+                                    endRadius: 20
+                                )
+                            )
+                            .frame(width: 40, height: 40)
+                            .position(x: flareX, y: flareY)
+
+                        // Lens flare — chromatic spots
+                        Circle()
+                            .fill(accentCyan.opacity(0.25 * flarePeak))
+                            .frame(width: 4, height: 4)
+                            .blur(radius: 1.5)
+                            .position(x: flareX - 18, y: flareY + 3)
+                        Circle()
+                            .fill(accentPink.opacity(0.25 * flarePeak))
+                            .frame(width: 3, height: 3)
+                            .blur(radius: 1)
+                            .position(x: flareX + 22, y: flareY - 2)
+
+                        if isSun {
+                            // Sun dot
+                            Circle()
+                                .fill(Color(red: 1.0, green: 0.65, blue: 0.45))
+                                .frame(width: 6, height: 6)
+                                .shadow(color: sunColor.opacity(0.6 * edgeFade), radius: 4 * edgeFade)
+                                .opacity(edgeFade)
+                                .position(x: orbX, y: orbY)
+                        } else {
+                            // Crescent moon
+                            CrescentMoonView(size: 8, color: moonColor.opacity(0.9))
+                                .shadow(color: moonColor.opacity(0.5 * edgeFade), radius: 4 * edgeFade)
+                                .opacity(edgeFade)
+                                .position(x: orbX, y: orbY)
+                        }
                     }
+                    .compositingGroup()
                 }
-                .compositingGroup()
             }
         }
     }
-}
 
 // MARK: - Main Content View
 
@@ -1344,10 +1349,10 @@ struct ContentView: View {
 
     private let swapFeedback = UIImpactFeedbackGenerator(style: .medium)
     private let copyFeedback = UIImpactFeedbackGenerator(style: .light)
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
-    private var myEntry: TZEntry { timezones.first { $0.id == myTzId } ?? timezones[0] }
-    private var targetEntry: TZEntry { timezones.first { $0.id == targetTzId } ?? timezones[0] }
+    private var myEntry: TZEntry { timezoneLookup[myTzId] ?? timezones[0] }
+    private var targetEntry: TZEntry { timezoneLookup[targetTzId] ?? timezones[0] }
 
     private var simulated: Date {
         now.addingTimeInterval(offsetMinutes * 60)
@@ -1440,8 +1445,8 @@ struct ContentView: View {
 
                 // Clocks
                 HStack(spacing: 10) {
-                    ClockFaceView(date: simulated, snappedDate: meetingTime, entry: myEntry, isTarget: false, isScrubbing: offsetMinutes != 0)
-                    ClockFaceView(date: simulated, snappedDate: meetingTime, entry: targetEntry, isTarget: true, isScrubbing: offsetMinutes != 0)
+                    ClockFaceView(date: meetingTime, entry: myEntry, isTarget: false)
+                    ClockFaceView(date: meetingTime, entry: targetEntry, isTarget: true)
                 }
 
                 // Working hours (grouped with clocks)
@@ -1466,19 +1471,10 @@ struct ContentView: View {
                 Button {
                     let myTz = myEntry.timeZone
                     let targetTz = targetEntry.timeZone
-                    let tf = DateFormatter()
-                    tf.dateFormat = "h:mm a"
-                    tf.timeZone = myTz
-                    let myTime = tf.string(from: meetingTime)
-                    tf.timeZone = targetTz
-                    let targetTime = tf.string(from: meetingTime)
-
-                    let df = DateFormatter()
-                    df.dateFormat = "EEE, MMM d"
-                    df.timeZone = myTz
-                    let myDate = df.string(from: meetingTime)
-                    df.timeZone = targetTz
-                    let targetDate = df.string(from: meetingTime)
+                    let myTime = formatTime(meetingTime, tz: myTz)
+                    let targetTime = formatTime(meetingTime, tz: targetTz)
+                    let myDate = formatDate(meetingTime, tz: myTz)
+                    let targetDate = formatDate(meetingTime, tz: targetTz)
 
                     let datePart = myDate == targetDate
                         ? myDate
@@ -1572,7 +1568,7 @@ struct ContentView: View {
 
             Button(action: action) {
                 HStack(spacing: 4) {
-                    Text(timezones.first { $0.id == tzId }?.label ?? "")
+                    Text(timezoneLookup[tzId]?.label ?? "")
                         .font(.system(size: 12))
                         .foregroundStyle(.white)
                         .lineLimit(1)
